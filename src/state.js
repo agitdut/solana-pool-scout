@@ -107,3 +107,25 @@ export function addChatId(state, id) {
 export function getChatIds(state) {
   return [...state.chatIds];
 }
+
+// Feedback loop (Day 3): the user marks whether a stored verdict turned
+// out right. Stored on the verdict entry; never changes the score
+// automatically — it only measures accuracy, so thresholds can be tuned
+// manually with real evidence. outcome must be "benar" or "salah".
+export function recordFeedback(state, poolAddress, outcome) {
+  const entry = poolAddress && state.verdicts[poolAddress];
+  if (!entry) return null;
+  if (outcome !== "benar" && outcome !== "salah") return null;
+  entry.feedback = { outcome, at: new Date().toISOString() };
+  return entry;
+}
+
+export function feedbackSummary(state) {
+  let benar = 0;
+  let salah = 0;
+  for (const e of Object.values(state.verdicts)) {
+    if (e.feedback?.outcome === "benar") benar += 1;
+    else if (e.feedback?.outcome === "salah") salah += 1;
+  }
+  return { benar, salah, total: benar + salah };
+}

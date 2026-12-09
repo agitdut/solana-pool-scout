@@ -3,3 +3,6 @@ node_modules/
 state/
 *.log
 .DS_Store
+
+# local Remotion deps (symlink to another project on this machine)
+demo-video/node_modules

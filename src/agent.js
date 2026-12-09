@@ -5,11 +5,13 @@ import { gather, isSolanaAddress, resolveSymbol, scanNewPools } from "./scout.js
 import { scorePool, fmtUsd, fmtPct } from "./score.js";
 import {
   addChatId,
+  feedbackSummary,
   getChatIds,
   getVerdict,
   hasVerdict,
   listVerdicts,
   loadState,
+  recordFeedback,
   recordVerdict,
   saveState,
 } from "./state.js";
@@ -101,6 +103,9 @@ function helpText() {
     "/watchlist — verdict tersimpan, terbaru dulu",
     "/brief — brief singkat dari verdict terbaru",
     "/kenapa <alamat-token-atau-pool> — kenapa verdict itu?",
+    "/hasil <simbol-atau-alamat> <benar|salah> — tandai apakah verdict itu terbukti benar (feedback loop)",
+    "",
+    "Brief harian otomatis dikirim tiap pagi 07:00 WIB ke chat terdaftar.",
     "",
     "Verdict: AMAN / WASPADA / HINDARI (skor rule-based 0–100). Data by CoinGecko API.",
   ].join("\n");
@@ -108,6 +113,53 @@ function helpText() {
 
 function fmtTop10(v) {
   return v != null ? fmtPct(v) : "n/a";
+}
+
+// Build the daily-brief text from state (shared by /brief and the
+// automatic daily brief). Pure: takes a state object, returns text.
+export function buildBriefText(state) {
+  const items = listVerdicts(state, 10);
+  if (!items.length) return "Belum ada verdict tersimpan. Bot menilai pool baru tiap jam — atau coba /cek <alamat>.";
+  const counts = { AMAN: 0, WASPADA: 0, HINDARI: 0 };
+  for (const e of items) counts[e.verdict] = (counts[e.verdict] || 0) + 1;
+  const lines = [
+    `Brief Solana Pool Scout — ${items.length} verdict tersimpan: AMAN ${counts.AMAN}, WASPADA ${counts.WASPADA}, HINDARI ${counts.HINDARI}.`,
+    "",
+    "Paling menonjol:",
+  ];
+  const top = [...items].sort((a, b) => a.score - b.score).slice(0, 3);
+  for (const e of top) {
+    const name = e.tokenName || e.tokenSymbol || "Unknown token";
+    lines.push(`- ${e.verdict} ${e.score}/100 — ${name}${e.tokenSymbol ? ` (${e.tokenSymbol})` : ""} — likuiditas ${fmtUsd(e.liquidityUsd)}`);
+  }
+  const fb = feedbackSummary(state);
+  if (fb.total > 0) {
+    lines.push("", `Feedback user: ${fb.benar} benar / ${fb.salah} salah dari ${fb.total} verdict yang ditandai.`);
+  } else {
+    lines.push("", "Belum ada feedback — tandai hasil verdict dengan /hasil <alamat> <benar|salah>.");
+  }
+  lines.push("", "Data by CoinGecko API.");
+  return lines.join("\n");
+}
+
+// Send the daily brief to every registered chat (Day 3). Updates
+// lastBriefAt. Returns the number of chats it was sent to.
+export async function sendDailyBrief() {
+  const state = loadState();
+  const text = buildBriefText(state);
+  const chatIds = getChatIds(state);
+  let sent = 0;
+  for (const chatId of chatIds) {
+    try {
+      await sendMessage(chatId, text);
+      sent += 1;
+    } catch (e) {
+      console.error(`[brief] send to chat ${chatId} failed: ${e.message}`);
+    }
+  }
+  state.lastBriefAt = new Date().toISOString();
+  saveState(state);
+  return sent;
 }
 
 // Handle one incoming Telegram text message. Returns the reply text
@@ -224,22 +276,45 @@ export async function handleCommand(text, chatId) {
   }
 
   if (cmd === "/brief") {
-    const items = listVerdicts(state, 10);
-    if (!items.length) return "Belum ada verdict tersimpan. Bot menilai pool baru tiap jam — atau coba /cek <alamat>.";
-    const counts = { AMAN: 0, WASPADA: 0, HINDARI: 0 };
-    for (const e of items) counts[e.verdict] = (counts[e.verdict] || 0) + 1;
-    const lines = [
-      `Brief Solana Pool Scout — ${items.length} verdict tersimpan: AMAN ${counts.AMAN}, WASPADA ${counts.WASPADA}, HINDARI ${counts.HINDARI}.`,
-      "",
-      "Paling menonjol:",
-    ];
-    const top = [...items].sort((a, b) => a.score - b.score).slice(0, 3);
-    for (const e of top) {
-      const name = e.tokenName || e.tokenSymbol || "Unknown token";
-      lines.push(`- ${e.verdict} ${e.score}/100 — ${name}${e.tokenSymbol ? ` (${e.tokenSymbol})` : ""} — likuiditas ${fmtUsd(e.liquidityUsd)}`);
+    return buildBriefText(state);
+  }
+
+  if (cmd === "/hasil") {
+    // /hasil <simbol-atau-alamat> <benar|salah>
+    const parts = arg.split(/\s+/).filter(Boolean);
+    const outcome = (parts[parts.length - 1] || "").toLowerCase();
+    const target = parts.slice(0, -1).join(" ").trim();
+    if (!target || (outcome !== "benar" && outcome !== "salah")) {
+      return "Pakai: /hasil <simbol-atau-alamat> <benar|salah> — contoh: /hasil BONK benar";
     }
-    lines.push("", "Data by CoinGecko API.");
-    return lines.join("\n");
+    // Resolve target to a pool address (same as /cek): Solana address
+    // as-is, otherwise a symbol via CoinGecko search.
+    let address = target;
+    if (!isSolanaAddress(target)) {
+      let mint = null;
+      try {
+        mint = await resolveSymbol(target);
+      } catch (e) {
+        return `Tidak bisa mencari simbol ${target}: ${e.message}`;
+      }
+      if (!mint) return `Simbol ${target} tidak ditemukan atau tidak punya alamat Solana di CoinGecko.`;
+      address = mint;
+    }
+    // Look up the stored verdict by pool address, then token address.
+    let entry = getVerdict(state, address);
+    if (!entry) {
+      entry = Object.values(state.verdicts).find(
+        (e) => e.tokenAddress === address,
+      ) || null;
+    }
+    if (!entry) {
+      return "Belum ada verdict tersimpan untuk alamat itu. Coba /cek <alamat> dulu, lalu tandai hasilnya.";
+    }
+    const updated = recordFeedback(state, entry.poolAddress, outcome);
+    if (!updated) return "Gagal mencatat feedback — coba lagi.";
+    saveState(state);
+    const name = entry.tokenName || entry.tokenSymbol || "Token ini";
+    return `Dicatat: ${name} verdict ${entry.verdict} (${entry.score}/100) — hasilnya ${outcome}. Terima kasih, feedback ini dipakai untuk mengukur akurasi verdict.`;
   }
 
   return helpText();
