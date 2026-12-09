@@ -143,6 +143,26 @@ export async function getPool(poolAddress) {
   });
 }
 
+// --- Coin search (symbol -> coin id -> Solana mint) -------------------------
+
+// Search coins by name/symbol. Returns { coins: [ { id, name, symbol, ... } ], ... }
+export async function searchCoins(query) {
+  return cg("/search", { query });
+}
+
+// Lightweight coin detail: only the platforms map (chain -> contract address).
+// Used to resolve a symbol to its Solana mint address.
+export async function getCoinPlatforms(coinId) {
+  const res = await cg(`/coins/${encodeURIComponent(coinId)}`, {
+    localization: false,
+    tickers: false,
+    market_data: false,
+    community_data: false,
+    developer_data: false,
+  });
+  return res?.platforms || {};
+}
+
 // /key — plan + monthly quota left (handy for a health check, not used in scoring).
 export async function getKeyInfo() {
   return cg("/key");

@@ -56,7 +56,7 @@ Commands:
 | Command | What it does |
 |---|---|
 | `/start` | Register this chat + show the command list |
-| `/cek <address>` | Verdict for one token mint or pool address |
+| `/cek <simbol-atau-alamat>` | Verdict for one token — by symbol (e.g. `/cek BONK`) or mint/pool address. Symbols resolve via CoinGecko search + coin platforms (first exact match with a Solana contract) |
 | `/kenapa <address>` | Why that verdict, from the stored reasons |
 | `/watchlist` | Stored verdicts, newest first (max 10) |
 | `/brief` | Short brief: counts per verdict + top 3 riskiest |

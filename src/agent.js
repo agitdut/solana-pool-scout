@@ -1,7 +1,7 @@
 // Agent orchestrator: hourly scan cycle + Telegram command handling.
 // The verdict is always rule-based (scorePool); the LLM only narrates
 // numbers that already exist in the verdict object.
-import { gather, scanNewPools } from "./scout.js";
+import { gather, isSolanaAddress, resolveSymbol, scanNewPools } from "./scout.js";
 import { scorePool, fmtUsd, fmtPct } from "./score.js";
 import {
   addChatId,
@@ -97,7 +97,7 @@ function helpText() {
     "Solana Pool Scout — agen yang menyaring pool Solana baru dan memberi verdict keamanan dari data CoinGecko.",
     "",
     "Perintah:",
-    "/cek <alamat-token-atau-pool> — verdict satu token/pool",
+    "/cek <simbol-atau-alamat> — verdict satu token/pool (contoh: /cek BONK atau /cek DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263)",
     "/watchlist — verdict tersimpan, terbaru dulu",
     "/brief — brief singkat dari verdict terbaru",
     "/kenapa <alamat-token-atau-pool> — kenapa verdict itu?",
@@ -139,10 +139,28 @@ export async function handleCommand(text, chatId) {
   if (cmd === "/help") return helpText();
 
   if (cmd === "/cek") {
-    if (!arg) return "Pakai: /cek <alamat-token-atau-pool> — contoh: /cek DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    if (!arg) return "Pakai: /cek <simbol-atau-alamat> — contoh: /cek BONK atau /cek DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    // Resolve the input to a mint/pool address: a Solana address is used
+    // as-is; anything else is treated as a token symbol (e.g. BONK) and
+    // resolved via CoinGecko search + coin platforms.
+    let address = arg;
+    let resolvedFrom = null;
+    if (!isSolanaAddress(arg)) {
+      let mint = null;
+      try {
+        mint = await resolveSymbol(arg);
+      } catch (e) {
+        return `Tidak bisa mencari simbol ${arg}: ${e.message}\nCoba alamat token (mint) atau pool Solana, contoh: /cek DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`;
+      }
+      if (!mint) {
+        return `Simbol ${arg} tidak ditemukan atau tidak punya alamat Solana di CoinGecko.\nCoba alamat token (mint) atau pool Solana, contoh: /cek DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`;
+      }
+      resolvedFrom = arg.toUpperCase();
+      address = mint;
+    }
     let data;
     try {
-      data = await gather(arg);
+      data = await gather(address);
     } catch (e) {
       return `Tidak bisa menilai alamat itu: ${e.message}\nCoba alamat token (mint) atau pool Solana yang terdaftar di CoinGecko.`;
     }
@@ -151,7 +169,7 @@ export async function handleCommand(text, chatId) {
       tokenAddress: data.token.address,
       tokenName: data.token.name,
       tokenSymbol: data.token.symbol,
-      poolAddress: data.pool?.address || arg,
+      poolAddress: data.pool?.address || address,
       verdict: v.verdict,
       score: v.score,
       reasons: v.reasons,
@@ -171,7 +189,10 @@ export async function handleCommand(text, chatId) {
       price: data.price,
       fetchedAt: data.fetchedAt,
     });
-    return [verdictLine(v), "", text].join("\n");
+    const head = resolvedFrom
+      ? `${resolvedFrom} → ${address}\n${verdictLine(v)}`
+      : verdictLine(v);
+    return [head, "", text].join("\n");
   }
 
   if (cmd === "/kenapa") {

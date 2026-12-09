@@ -95,6 +95,37 @@
 - `package.json` — `start` / `bot` scripts (`node bot.js`).
 - `cli.js` — now imports the shared loader (no behavior change).
 
+## Fix: /cek accepts token symbols (9 Des 2026, after Day 2)
+
+Bug (reported live by the user): `/cek BONK` returned "CoinGecko 404 Not
+Found on /onchain/networks/solana/pools/BONK" — the handler passed the
+string "BONK" straight to `gather()` as an address. Root cause: no
+symbol resolution; the Day 2 in-process "/cek BONK" test had used the mint
+address directly, so the symbol path was never exercised live.
+
+Fix: `/cek` now detects a Solana address (base58, 32–44 chars) and uses it
+as-is; anything else is resolved as a symbol via CoinGecko Pro API
+(`GET /search?query=<symbol>` → exact symbol matches → `GET /coins/<id>`
+lightweight → first match with a `platforms.solana` contract). Symbols on
+several chains are disambiguated by iterating exact matches (BONK also
+exists on Base/ETH; PEPE's first match is the ETH one, so the resolver
+skips it for the SOL one). `/onchain/search` does NOT exist on the Pro API
+(404, verified) — not used. Unknown symbols get a clear error suggesting a
+mint address; no data is invented.
+
+In-process test (`/tmp/test-cek-symbol.mjs`, no Telegram sends):
+
+- `isSolanaAddress`: BONK → false, mint → true, ZZZQQQ → false.
+- `resolveSymbol("BONK")` → `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`
+  (correct mint); lowercase "bonk" → same.
+- `resolveSymbol("PEPE")` → `B5WTLaRwaUQpKk7ir1wniNB6m5o8GgMrimhKMYan2R6B`
+  (Solana Pepe, ETH pepe skipped).
+- `resolveSymbol("ZZZQQQ")` → null.
+- `/cek BONK` → `BONK → DezXAZ8z…` + AMAN 82/100, identical to Day 1.
+- `/cek ZZZQQQ` → clear "tidak ditemukan" error, no invented data.
+- `/cek DezXAZ8z…` (mint, regression) → AMAN 82/100, no resolution line.
+- Resolved BONK gather → score: AMAN 82, identical to Day 1.
+
 ## Ready for Day 3
 
 - Brief harian + feedback loop read `state/verdicts.json`.

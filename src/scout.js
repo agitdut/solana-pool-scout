@@ -20,6 +20,7 @@
 import {
   attrs,
   attrList,
+  getCoinPlatforms,
   getNewPools,
   getPool,
   getPoolOhlcv,
@@ -29,7 +30,42 @@ import {
   getTopHolders,
   getTopTraders,
   megafilter,
+  searchCoins,
 } from "./coingecko.js";
+
+// A Solana address is base58, 32–44 chars (no 0, O, I, l).
+export function isSolanaAddress(s) {
+  return typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
+}
+
+// Resolve a token SYMBOL (e.g. "BONK") to its Solana mint address.
+// Verified live (9 Des 2026): GET /search?query=<symbol> returns exact
+// symbol matches; GET /coins/<id> (lightweight) returns platforms.solana.
+// Several symbols exist on multiple chains (BONK on Base/ETH too, PEPE on
+// ETH first), so we iterate exact matches in order and take the first one
+// that actually has a Solana platform. Returns the mint address, or null
+// when the symbol is unknown or has no Solana contract.
+// NOTE: /onchain/search does NOT exist on the Pro API (404, verified) —
+// do not use it.
+export async function resolveSymbol(symbol) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!sym || isSolanaAddress(sym)) return null;
+  const res = await searchCoins(sym);
+  const coins = Array.isArray(res?.coins) ? res.coins : [];
+  const exact = coins.filter((c) => String(c?.symbol || "").toUpperCase() === sym);
+  for (const c of exact) {
+    if (!c?.id) continue;
+    try {
+      const platforms = await getCoinPlatforms(c.id);
+      const mint = platforms?.solana;
+      if (typeof mint === "string" && isSolanaAddress(mint)) return mint;
+    } catch (e) {
+      // One coin failing must not kill the whole resolution — try the next.
+      continue;
+    }
+  }
+  return null;
+}
 
 // "solana_<address>" -> "<address>"
 function stripNetwork(id) {
