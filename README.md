@@ -8,7 +8,7 @@ from their outcomes (feedback loop).
 
 Built for the **Long Tail Hackathon — AI Agents track** (Superteam +
 CoinGecko), solo. Built 9–15 Dec 2026 (Day 1: data layer + scoring,
-9 Dec 2026).
+9 Dec 2026; Day 2: agent loop, 9 Dec 2026).
 
 > **Data by CoinGecko API.** Scores and verdicts are computed by Solana Pool
 > Scout (deterministic rule-based scoring) from CoinGecko data — they are
@@ -35,6 +35,40 @@ loop, Telegram bot (polling, `/cek`, `/watchlist`, `/brief`), and Groq LLM
 narratives grounded strictly in tool numbers. Day 3: daily brief, polish,
 demo video, submit.
 
+## Agent loop (Day 2)
+
+Run the bot (needs `COINGECKO_API_KEY` + `TELEGRAM_BOT_TOKEN` in `.env`):
+
+```bash
+node bot.js            # or: npm start
+```
+
+- On start it runs one scan cycle, then scans every hour: newest pools
+  → skip already-scored → `gather()` → `scorePool()` → record in
+  `state/verdicts.json` → alert registered chats about new verdicts
+  (HINDARI/WASPADA first, max 5 per cycle).
+- Telegram polling runs in parallel. Send `/start` to the bot to
+  register your chat (the chat id is saved to state + `.env`
+  `TELEGRAM_CHAT_ID` automatically).
+
+Commands:
+
+| Command | What it does |
+|---|---|
+| `/start` | Register this chat + show the command list |
+| `/cek <address>` | Verdict for one token mint or pool address |
+| `/kenapa <address>` | Why that verdict, from the stored reasons |
+| `/watchlist` | Stored verdicts, newest first (max 10) |
+| `/brief` | Short brief: counts per verdict + top 3 riskiest |
+| `/help` | Command list |
+
+- The verdict is always rule-based (`scorePool`); the LLM (Groq
+  `openai/gpt-oss-120b`) only turns the verdict's numbers into a short
+  Indonesian narrative. Any LLM failure falls back to a deterministic
+  template built from the verdict reasons — no invented numbers, ever.
+- State is local JSON (`state/`, git-ignored): verdicts, watchlist,
+  chat ids, last scan/brief times. No external database.
+
 This is an **autonomous agent** (schedule + chat + memory + learning), not
 a screener dashboard — the scoring pipeline exists to feed the agent's
 decisions, not as a table to browse.
@@ -45,10 +79,11 @@ Requirements: Node.js ≥ 20. Zero dependencies — stdlib only, no
 `npm install`.
 
 ```bash
-cp .env.example .env   # fill in COINGECKO_API_KEY (never commit .env)
+cp .env.example .env   # fill in COINGECKO_API_KEY + TELEGRAM_BOT_TOKEN (never commit .env)
 node cli.js <pool-or-token-address>   # verdict for one pool/token
 node cli.js <address> --json          # machine-readable verdict
 node cli.js scan --limit 5            # verdicts for the newest pools
+node bot.js                           # agent loop: hourly scan + Telegram bot
 ```
 
 Examples (live data, 9 Dec 2026 — see `docs/test-results-day1.md`):
@@ -96,13 +131,20 @@ verdicts. (Stretch goal, Day 2/3: wallet watchlist mode via
 ## Project layout
 
 ```
+bot.js                 # agent entry: hourly scan + Telegram polling
 cli.js                 # CLI entry: verdict / scan
 src/
   coingecko.js         # Pro API client (fetch, retry, pacing)
   scout.js             # data layer: gather() + scanNewPools()
   score.js             # deterministic rule-based scoring
+  env.js               # shared .env loader (+ setEnvValue, mode 600)
+  state.js             # verdict memory (state/verdicts.json, atomic write)
+  llm.js               # Groq narration (strict grounding) + template fallback
+  telegram.js          # Telegram Bot API client (plain text only)
+  agent.js             # runScanCycle() + handleCommand() + runBot()
 docs/
   test-results-day1.md # live test results (3+ real pools)
+  test-results-day2.md # live test results (scan cycle, bot commands, LLM)
 .env.example           # env template (no real keys)
 ```
 

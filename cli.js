@@ -5,29 +5,11 @@
 // Data by CoinGecko API. Scores/verdicts are computed by this agent
 // (rule-based, deterministic) — not CoinGecko fields.
 
-import { readFileSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { loadEnv } from "./src/env.js";
 import { gather, scanNewPools } from "./src/scout.js";
 import { scorePool, fmtUsd, fmtPct } from "./src/score.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-// --- Minimal .env loader (stdlib only; never prints values) ------------------
-function loadEnv() {
-  const p = join(HERE, ".env");
-  if (!existsSync(p)) return;
-  for (const line of readFileSync(p, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (!m) continue;
-    const key = m[1];
-    let val = m[2].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (!(key in process.env)) process.env[key] = val;
-  }
-}
+// Shared .env loader (stdlib only; never prints values).
 loadEnv();
 
 function usage() {
