@@ -32,9 +32,7 @@ HINDARI). Built solo, 9 Dec 2026 (inside the 1–15 Dec build window).
   1–15 Des); bukan reskin recipe Builder Kit (bentuknya agen otonom:
   jadwal + chat + memori verdict + feedback loop, bukan dashboard
   screener)
-- [ ] **Form Superteam Earn — BELUM diisi (butuh akun user).** Isi
-  form di listing Long Tail AI Agents dengan nilai di tabel atas,
-  lalu verifikasi halaman konfirmasi.
+- [x] **Form Superteam Earn — SUBMITTED 9 Des 2026 ~20:27 WIB** (sebagai @agitdut, via device browser). Video demo di-upload ke YouTube Unlisted: https://youtu.be/RcNqfM_9G8A (75 dtk, badge "Tidak publik", terverifikasi bisa diputar). Konfirmasi situs: "Submission Received!", tombol berubah jadi "Edit Submission", jumlah submission 332 → 334. Nilai terverifikasi via Edit Submission (repo, video, pitch, peran CoinGecko, penggunaan Solana, tim solo, link bot https://t.me/olana_pool_scout_bot). Tidak ada nomor ID submission / email konfirmasi dari situs. Pemenang diumumkan 22 Des 2026.
 
 ## How to submit (for the user)
 
